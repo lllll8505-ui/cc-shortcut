@@ -86,7 +86,7 @@ struct RuleListView: View {
                     Label("백업", systemImage: "square.and.arrow.up")
                         .labelStyle(.titleAndIcon)
                 }
-                .help("현재 규칙을 JSON 파일로 저장합니다")
+                .help("단축키 규칙과 마우스 설정을 JSON 파일로 저장합니다")
 
                 Button {
                     NSLog("[CCShortcut] 복원 버튼 클릭됨")
@@ -95,7 +95,7 @@ struct RuleListView: View {
                     Label("복원", systemImage: "square.and.arrow.down")
                         .labelStyle(.titleAndIcon)
                 }
-                .help("백업 파일에서 규칙을 불러옵니다")
+                .help("백업 파일에서 단축키 규칙과 마우스 설정을 불러옵니다")
 
                 Spacer()
             }

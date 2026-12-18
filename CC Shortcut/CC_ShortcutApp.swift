@@ -26,13 +26,13 @@ struct CC_ShortcutApp: App {
                     }
                 }
                 CommandMenu("백업") {
-                    Button("규칙 백업 저장…") {
-                        appDelegate.exportRulesToFile()
+                    Button("설정 백업 저장…") {
+                        appDelegate.exportSettingsToFile()
                     }
                     .keyboardShortcut("e", modifiers: [.command])
 
-                    Button("규칙 복원…") {
-                        appDelegate.importRulesFromFile()
+                    Button("설정 복원…") {
+                        appDelegate.importSettingsFromFile()
                     }
                     .keyboardShortcut("o", modifiers: [.command])
                 }
@@ -55,8 +55,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // via @EnvironmentObject instead of NSApp.delegate (unreliable on some
         // SwiftUI launch paths).
         self.status.eventTap = self.eventTap
-        self.status.exportAction = { [weak self] in self?.exportRulesToFile() }
-        self.status.importAction = { [weak self] in self?.importRulesFromFile() }
+        self.status.exportAction = { [weak self] in self?.exportSettingsToFile() }
+        self.status.importAction = { [weak self] in self?.importSettingsFromFile() }
     }
 
     private(set) lazy var updaterController: SPUStandardUpdaterController = {
@@ -176,9 +176,9 @@ private func relaunchApp() {
 
     // MARK: - Backup / Restore
 
-    func exportRulesToFile() {
+    func exportSettingsToFile() {
         let panel = NSSavePanel()
-        panel.title = "규칙 백업 저장"
+        panel.title = "설정 백업 저장"
         panel.prompt = "저장"
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [.json]
@@ -190,9 +190,11 @@ private func relaunchApp() {
         panel.beginSheetModal(for: mainWindow ?? NSWindow()) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
             do {
-                try self.store.exportRules(to: url)
+                let backup = BackupFile(rules: self.store.rules, mouse: self.mouseStore.settings)
+                try backup.encoded().write(to: url, options: .atomic)
+                NSLog("[CCShortcut] export: \(backup.rules.count) rule(s) + mouse settings → \(url.path)")
                 self.flashAlert(title: "백업 저장 완료",
-                                message: "규칙 \(self.store.rules.count)개를 저장했습니다.\n\(url.lastPathComponent)")
+                                message: "단축키 규칙 \(backup.rules.count)개와 마우스 설정을 저장했습니다.\n\(url.lastPathComponent)")
             } catch {
                 self.flashAlert(title: "백업 실패",
                                 message: error.localizedDescription,
@@ -201,7 +203,7 @@ private func relaunchApp() {
         }
     }
 
-    func importRulesFromFile() {
+    func importSettingsFromFile() {
         let panel = NSOpenPanel()
         panel.title = "백업 파일 선택"
         panel.prompt = "열기"
@@ -213,17 +215,24 @@ private func relaunchApp() {
         showMainWindow()
         panel.beginSheetModal(for: mainWindow ?? NSWindow()) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
+            let backup: BackupFile
+            do {
+                backup = try BackupFile.decode(Data(contentsOf: url))
+            } catch {
+                self.flashAlert(title: "복원 실패",
+                                message: error.localizedDescription,
+                                style: .warning)
+                return
+            }
             self.askImportMode { mode in
                 guard let mode else { return }
-                do {
-                    let count = try self.store.importRules(from: url, mode: mode)
-                    self.flashAlert(title: "복원 완료",
-                                    message: "현재 규칙 수: \(count)개")
-                } catch {
-                    self.flashAlert(title: "복원 실패",
-                                    message: error.localizedDescription,
-                                    style: .warning)
+                let count = self.store.importRules(backup.rules, mode: mode)
+                var message = "현재 규칙 수: \(count)개"
+                if let mouse = backup.mouse {
+                    self.mouseStore.settings = mouse
+                    message += "\n마우스 설정도 복원했습니다."
                 }
+                self.flashAlert(title: "복원 완료", message: message)
             }
         }
     }
@@ -231,7 +240,7 @@ private func relaunchApp() {
     private func askImportMode(completion: @escaping (RuleStore.ImportMode?) -> Void) {
         let alert = NSAlert()
         alert.messageText = "복원 방식을 선택해 주세요"
-        alert.informativeText = "현재 등록된 규칙을 모두 삭제하고 백업으로 덮어쓸지,\n아니면 백업 규칙을 현재 목록에 추가할지 선택합니다."
+        alert.informativeText = "현재 등록된 규칙을 모두 삭제하고 백업으로 덮어쓸지,\n아니면 백업 규칙을 현재 목록에 추가할지 선택합니다.\n백업에 마우스 설정이 들어 있으면 마우스 설정은 백업 내용으로 바뀝니다."
         alert.addButton(withTitle: "덮어쓰기")
         alert.addButton(withTitle: "병합")
         alert.addButton(withTitle: "취소")

@@ -94,26 +94,13 @@ final class RuleStore: ObservableObject {
 
     // MARK: - Backup / Restore
 
-    /// Write all current rules to a JSON file the user picked.
-    func exportRules(to url: URL) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(rules)
-        try data.write(to: url, options: .atomic)
-        NSLog("[CCShortcut] exportRules: \(rules.count) rule(s) → \(url.path)")
-    }
-
     enum ImportMode {
         case replace   // 기존 규칙을 모두 지우고 백업으로 덮어쓰기
         case merge     // 기존 + 백업 합치기 (트리거 충돌 시 백업 측 무시)
     }
 
-    /// Load rules from a backup file.
     @discardableResult
-    func importRules(from url: URL, mode: ImportMode) throws -> Int {
-        let data = try Data(contentsOf: url)
-        let imported = try JSONDecoder().decode([ShortcutRule].self, from: data)
-
+    func importRules(_ imported: [ShortcutRule], mode: ImportMode) -> Int {
         switch mode {
         case .replace:
             rules = Array(imported.prefix(Self.maxRules))
