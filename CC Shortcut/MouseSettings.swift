@@ -33,7 +33,7 @@ nonisolated struct MouseSettings: Codable, Hashable, Sendable {
     var disablePointerAcceleration = false
     var customPointerSpeed = false
     var pointerSpeed = 1.0
-    /// CGEvent button number (2 = middle, 3 = back, 4 = forward) → action.
+    /// CGEvent button number (2 = middle, 3 = back, 4 = forward, 5 = MX Master thumb) → action.
     var buttonActions: [Int: ButtonAction] = [:]
 
     var overridesPointer: Bool { disablePointerAcceleration || customPointerSpeed }

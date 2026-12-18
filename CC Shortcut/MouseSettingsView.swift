@@ -57,6 +57,7 @@ struct MouseSettingsView: View {
                 ButtonActionRow(title: "가운데 버튼 (휠 클릭)", button: 2)
                 ButtonActionRow(title: "뒤쪽 옆 버튼", button: 3)
                 ButtonActionRow(title: "앞쪽 옆 버튼", button: 4)
+                ButtonActionRow(title: "제스처 버튼 (엄지 받침)", button: 5)
             } header: {
                 Text("마우스 버튼")
             } footer: {
