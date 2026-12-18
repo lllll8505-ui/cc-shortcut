@@ -79,7 +79,7 @@ private struct ButtonActionRow: View {
     let title: String
     let button: Int
 
-    private enum Kind: Hashable { case passthrough, back, forward, shortcut }
+    private enum Kind: Hashable { case passthrough, back, forward, missionControl, shortcut }
 
     private var action: ButtonAction {
         store.settings.buttonActions[button] ?? .passthrough
@@ -91,6 +91,7 @@ private struct ButtonActionRow: View {
             case .passthrough: return .passthrough
             case .back: return .back
             case .forward: return .forward
+            case .missionControl: return .missionControl
             case .shortcut: return .shortcut
             }
         } set: { newKind in
@@ -98,6 +99,7 @@ private struct ButtonActionRow: View {
             case .passthrough: setAction(nil)
             case .back: setAction(.back)
             case .forward: setAction(.forward)
+            case .missionControl: setAction(.missionControl)
             case .shortcut:
                 if case .shortcut = action { return }
                 setAction(.shortcut(keyCode: nil, modifiers: []))
@@ -129,6 +131,7 @@ private struct ButtonActionRow: View {
                 Text("기본 동작").tag(Kind.passthrough)
                 Text("뒤로 가기").tag(Kind.back)
                 Text("앞으로 가기").tag(Kind.forward)
+                Text("Mission Control (열린 창 모두 보기)").tag(Kind.missionControl)
                 Text("단축키 지정").tag(Kind.shortcut)
             }
             if kind.wrappedValue == .shortcut {

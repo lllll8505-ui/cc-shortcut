@@ -215,11 +215,21 @@ nonisolated final class EventTapManager {
 
     private func handleMouseButton(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
-        guard let action = currentMouse().buttonActions[button],
-              let keystroke = action.keystroke else {
+        guard let action = currentMouse().buttonActions[button], action.isActive else {
             return Unmanaged.passUnretained(event)
         }
-        if type == .otherMouseDown {
+        guard type == .otherMouseDown else { return nil }
+
+        if action == .missionControl {
+            NSLog("[CCShortcut] mouse button \(button) → Mission Control")
+            // Launching the app is more reliable than synthesizing ⌃↑, which
+            // the system only honors with the fn flag a real arrow key carries.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    _ = NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+                }
+            }
+        } else if let keystroke = action.keystroke {
             NSLog("[CCShortcut] mouse button \(button) → '\(keystroke.modifiers.symbolString)\(keystroke.keyCode)'")
             postKey(keystroke.keyCode, modifiers: keystroke.modifiers, down: true)
             postKey(keystroke.keyCode, modifiers: keystroke.modifiers, down: false)

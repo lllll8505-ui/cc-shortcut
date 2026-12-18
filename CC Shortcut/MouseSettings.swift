@@ -11,11 +11,12 @@ nonisolated enum ButtonAction: Codable, Hashable, Sendable {
     case passthrough
     case back
     case forward
+    case missionControl
     case shortcut(keyCode: Int?, modifiers: Modifiers)
 
     var keystroke: (keyCode: Int, modifiers: Modifiers)? {
         switch self {
-        case .passthrough: return nil
+        case .passthrough, .missionControl: return nil
         case .back: return (kVK_ANSI_LeftBracket, .command)
         case .forward: return (kVK_ANSI_RightBracket, .command)
         case let .shortcut(keyCode, modifiers):
@@ -23,6 +24,8 @@ nonisolated enum ButtonAction: Codable, Hashable, Sendable {
             return (keyCode, modifiers)
         }
     }
+
+    var isActive: Bool { self == .missionControl || keystroke != nil }
 }
 
 nonisolated struct MouseSettings: Codable, Hashable, Sendable {
