@@ -44,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = RuleStore()
     let permission = AccessibilityPermission()
     let eventTap = EventTapManager()
+    let mouseStore = MouseSettingsStore()
+    let pointer = PointerController()
     let status: AppStatus
 
     override init() {
@@ -101,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         eventTap.stop()
+        pointer.restoreAll()
     }
 
     // Keep the app alive in the Dock when the user closes the window —
@@ -124,6 +127,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.$rules
             .sink { [weak self] rules in
                 self?.eventTap.updateRules(rules)
+            }
+            .store(in: &cancellables)
+
+        mouseStore.$settings
+            .sink { [weak self] settings in
+                self?.eventTap.updateMouseSettings(settings)
+                self?.pointer.apply(settings)
             }
             .store(in: &cancellables)
 
@@ -264,6 +274,7 @@ private func relaunchApp() {
                 .environmentObject(store)
                 .environmentObject(permission)
                 .environmentObject(status)
+                .environmentObject(mouseStore)
             let hosting = NSHostingController(rootView: content)
 
             let window = NSWindow(contentViewController: hosting)

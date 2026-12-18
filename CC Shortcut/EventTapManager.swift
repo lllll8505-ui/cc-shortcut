@@ -2,8 +2,8 @@
 //  EventTapManager.swift
 //  CC Shortcut
 //
-//  Captures global keyboard events via CGEventTap and remaps them based on
-//  the user's rules.
+//  Captures global keyboard and mouse events via CGEventTap: remaps keys
+//  based on the user's rules, and applies mouse scroll / button settings.
 //
 
 import Foundation
@@ -14,6 +14,7 @@ nonisolated final class EventTapManager {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var rules: [ShortcutRule] = []
+    private var mouse = MouseSettings()
     private var captureCallback: (@Sendable (Int, Modifiers) -> Void)?
     private let lock = NSLock()
 
@@ -27,6 +28,18 @@ nonisolated final class EventTapManager {
         let count = self.rules.count
         lock.unlock()
         NSLog("[CCShortcut] updateRules: \(count) active rule(s)")
+    }
+
+    func updateMouseSettings(_ settings: MouseSettings) {
+        lock.lock()
+        mouse = settings
+        lock.unlock()
+    }
+
+    private func currentMouse() -> MouseSettings {
+        lock.lock()
+        defer { lock.unlock() }
+        return mouse
     }
 
     /// Install a one-shot key-capture callback. While set, all key events are
@@ -66,7 +79,11 @@ nonisolated final class EventTapManager {
 
         let mask: CGEventMask =
             (1 << CGEventType.keyDown.rawValue) |
-            (1 << CGEventType.keyUp.rawValue)
+            (1 << CGEventType.keyUp.rawValue) |
+            (1 << CGEventType.scrollWheel.rawValue) |
+            (1 << CGEventType.otherMouseDown.rawValue) |
+            (1 << CGEventType.otherMouseUp.rawValue) |
+            (1 << CGEventType.otherMouseDragged.rawValue)
 
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
 
@@ -123,7 +140,15 @@ nonisolated final class EventTapManager {
             return Unmanaged.passUnretained(event)
         }
 
-        guard type == .keyDown || type == .keyUp else {
+        switch type {
+        case .scrollWheel:
+            handleScroll(event)
+            return Unmanaged.passUnretained(event)
+        case .otherMouseDown, .otherMouseUp, .otherMouseDragged:
+            return handleMouseButton(type: type, event: event)
+        case .keyDown, .keyUp:
+            break
+        default:
             return Unmanaged.passUnretained(event)
         }
 
@@ -163,23 +188,98 @@ nonisolated final class EventTapManager {
 
         // Consume the trigger and post a fresh event with the target keycode
         // + flags.
-        let source = CGEventSource(stateID: .hidSystemState)
-        if let newEvent = CGEvent(
-            keyboardEventSource: source,
-            virtualKey: CGKeyCode(targetKeyCode),
-            keyDown: type == .keyDown
-        ) {
-            newEvent.flags = rule.targetModifiers.cgFlags
-            newEvent.setIntegerValueField(.eventSourceUserData, value: Self.injectedTag)
-            // Post at HID level so the event flows through the full chain
-            // like a real keystroke, and arrives at the active app with the
-            // flags we specified (instead of being "corrected" downstream).
-            newEvent.post(tap: .cghidEventTap)
-            NSLog("[CCShortcut]   ✓ posted synthesized \(typeStr) event keyCode=\(targetKeyCode) flags='\(rule.targetModifiers.symbolString)' via .cghidEventTap")
-        } else {
-            NSLog("[CCShortcut]   ❌ CGEvent creation failed for targetKeyCode=\(targetKeyCode)")
-        }
-
+        postKey(targetKeyCode, modifiers: rule.targetModifiers, down: type == .keyDown)
         return nil  // consume original
+    }
+
+    private func postKey(_ keyCode: Int, modifiers: Modifiers, down: Bool) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        guard let newEvent = CGEvent(
+            keyboardEventSource: source,
+            virtualKey: CGKeyCode(keyCode),
+            keyDown: down
+        ) else {
+            NSLog("[CCShortcut]   ❌ CGEvent creation failed for keyCode=\(keyCode)")
+            return
+        }
+        newEvent.flags = modifiers.cgFlags
+        newEvent.setIntegerValueField(.eventSourceUserData, value: Self.injectedTag)
+        // Post at HID level so the event flows through the full chain
+        // like a real keystroke, and arrives at the active app with the
+        // flags we specified (instead of being "corrected" downstream).
+        newEvent.post(tap: .cghidEventTap)
+        NSLog("[CCShortcut]   ✓ posted synthesized \(down ? "DOWN" : "UP ") event keyCode=\(keyCode) flags='\(modifiers.symbolString)' via .cghidEventTap")
+    }
+
+    // MARK: - Mouse
+
+    private func handleMouseButton(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+        guard let action = currentMouse().buttonActions[button],
+              let keystroke = action.keystroke else {
+            return Unmanaged.passUnretained(event)
+        }
+        if type == .otherMouseDown {
+            NSLog("[CCShortcut] mouse button \(button) → '\(keystroke.modifiers.symbolString)\(keystroke.keyCode)'")
+            postKey(keystroke.keyCode, modifiers: keystroke.modifiers, down: true)
+            postKey(keystroke.keyCode, modifiers: keystroke.modifiers, down: false)
+        }
+        return nil
+    }
+
+    private func handleScroll(_ event: CGEvent) {
+        // Continuous events come from trackpads / Magic Mouse; only touch
+        // notched mouse wheels.
+        guard event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0 else { return }
+        let s = currentMouse()
+        if s.linearScroll {
+            ScrollAxis.vertical.linearize(event, lines: s.linearLines)
+            ScrollAxis.horizontal.linearize(event, lines: s.linearLines)
+        }
+        if s.reverseVertical { ScrollAxis.vertical.negate(event) }
+        if s.reverseHorizontal { ScrollAxis.horizontal.negate(event) }
+    }
+}
+
+private nonisolated enum ScrollAxis {
+    case vertical, horizontal
+
+    private var fields: (delta: CGEventField, fixed: CGEventField, point: CGEventField) {
+        switch self {
+        case .vertical:
+            return (.scrollWheelEventDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventPointDeltaAxis1)
+        case .horizontal:
+            return (.scrollWheelEventDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2, .scrollWheelEventPointDeltaAxis2)
+        }
+    }
+
+    /// Replace the (accelerated) wheel delta with a fixed number of lines per notch.
+    func linearize(_ event: CGEvent, lines: Int) {
+        let f = fields
+        let delta = event.getIntegerValueField(f.delta)
+        let fixed = event.getDoubleValueField(f.fixed)
+        let point = event.getIntegerValueField(f.point)
+        let magnitude = max(abs(fixed), Double(abs(delta)))
+        let sign: Double = fixed != 0 ? (fixed > 0 ? 1 : -1)
+            : delta != 0 ? (delta > 0 ? 1 : -1)
+            : point != 0 ? (point > 0 ? 1 : -1) : 0
+        guard sign != 0 else { return }
+
+        let newPoint = magnitude > 0
+            ? Double(point) * Double(lines) / magnitude
+            : sign * Double(lines) * 10
+        event.setIntegerValueField(f.delta, value: Int64(sign) * Int64(lines))
+        event.setDoubleValueField(f.fixed, value: sign * Double(lines))
+        event.setIntegerValueField(f.point, value: Int64(newPoint.rounded()))
+    }
+
+    func negate(_ event: CGEvent) {
+        let f = fields
+        let delta = event.getIntegerValueField(f.delta)
+        let fixed = event.getDoubleValueField(f.fixed)
+        let point = event.getIntegerValueField(f.point)
+        event.setIntegerValueField(f.delta, value: -delta)
+        event.setDoubleValueField(f.fixed, value: -fixed)
+        event.setIntegerValueField(f.point, value: -point)
     }
 }

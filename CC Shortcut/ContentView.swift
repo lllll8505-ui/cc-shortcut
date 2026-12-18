@@ -16,7 +16,13 @@ struct ContentView: View {
             if !permission.isTrusted {
                 PermissionView()
             } else {
-                mainSplit
+                TabView {
+                    mainSplit
+                        .tabItem { Text("단축키 규칙") }
+                    MouseSettingsView()
+                        .tabItem { Text("마우스") }
+                }
+                .padding(.top, 8)
             }
         }
         .frame(minWidth: 700, minHeight: 500)
